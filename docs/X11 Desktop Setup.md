@@ -27,7 +27,7 @@ Two alternatives were tried. Only the second one works:
 | :-- | :-- |
 | Unix socket, short name `DISPLAY=:0` | `unable to open display ":0"` |
 | Unix socket, full path `DISPLAY=/data/data/com.termux/files/usr/tmp/.X11-unix/X0` | `unable to open display` (clients reject non-`:N` names) |
-| **TCP, `DISPLAY=192.168.0.102:0`** | **works** |
+| **TCP, `DISPLAY=localhost:0` (or LAN IP)** | **works** |
 
 ## 2. Why the Unix socket fails
 
@@ -53,11 +53,13 @@ The sandbox shares the phone's network namespace. `ip -4 addr` inside the
 sandbox shows the phone's own Wi-Fi address (`192.168.0.102`), so an X server
 listening on TCP is reachable at that address from inside the sandbox.
 
-Note the loopback caveat:
+Loopback status (re-checked 2026-12-26):
 
-- `127.0.0.1:6000` is **not** reachable from the sandbox (connection refused) —
-  loopback is per-namespace here.
-- The LAN address **is** reachable, because it is the same interface.
+- `127.0.0.1:6000` and `localhost:0` **are** reachable from the Ubuntu chroot
+  (`termux-x11` binds `0.0.0.0:6000` and `[::]:6000`; `xdpyinfo` succeeds with
+  `DISPLAY=localhost:0`).
+- Earlier testing on 2026-11-21/22 recorded `127.0.0.1:6000` failing; using
+  static `localhost:0` avoids breakage when the phone changes networks.
 
 ## 4. Procedure
 
@@ -73,7 +75,7 @@ termux-x11 :0 -ac -listen tcp &
 **Sandbox** (normal `ubuntu-sandbox enter`, no `-b`):
 
 ```bash
-export DISPLAY=192.168.0.102:0
+export DISPLAY="${DISPLAY:-localhost:0}"
 xdpyinfo | head -3        # must print "name of display" and dimensions
 dbus-run-session -- xfce4-session &
 ```
@@ -81,9 +83,9 @@ dbus-run-session -- xfce4-session &
 **Then** open the Termux:X11 app to see the desktop. On first run Xfce asks
 "Use default config?" — accept it.
 
-If `DISPLAY` points at the phone's own Wi-Fi address, get it from
-`hostname -I` **inside the sandbox** (or `ip -4 addr`). It changes when the phone
-joins a different network.
+Keep `DISPLAY` set to static `localhost:0` rather than a Wi-Fi/LAN address so
+changing networks does not break it. For the automated daily flow (`startlinux`
+and `xfce`), see Sections 7 and 8.
 
 ## 5. Facts checked
 
@@ -114,6 +116,9 @@ joins a different network.
   `720x1488`.
 - **Everything runs as root.** The Xfce session is the sandbox's root user, so
   GUI apps inherit root. Acceptable in a throwaway sandbox, not for daily use.
+- **Unauthenticated listener on all interfaces.** With `-ac -listen tcp`,
+  `termux-x11` binds `0.0.0.0:6000` and `[::]:6000` without X authentication,
+  so other reachable devices on the same network could connect to port 6000.
 - **Clipboard bridges are unrelated.** The existing 28282/28283/28284 socat
   bridges are plain TCP on loopback and keep working; X11 clipboard integration
   is separate and is not provided by this setup.
@@ -122,44 +127,32 @@ joins a different network.
 
 ```bash
 # Termux
-termux-x11 :0 -ac -listen tcp &
+startlinux
 
-# sandbox
-export DISPLAY=192.168.0.102:0
-dbus-run-session -- xfce4-session &
+# Ubuntu (tmux pane: logs print in this shell; Ctrl+C to stop)
+xfce
 ```
 
-## 8. Optional: letting `startlinux` start the X server
+Then open the **Termux:X11** app on Android. (Manual commands without the
+helpers are in Section 4.)
 
-The launcher is **not** changed by this document. It is idle by default — no
-X server is started unless you ask for one. If you want Xfce often enough that
-typing `termux-x11 :0 -ac -listen tcp &` every boot is annoying, add one block
-to the **live** file on the phone.
+## 8. Automatic start in `startlinux` and `/root/.bashrc`
 
-Live file: `~/.local/bin/startlinux` (Termux host).
-The copy in this repo, `termux/home/.local/bin/startlinux`, is a **mirror
-backup** — edit it only as part of a deliberate refresh from the live file, never
-as the place you make the change.
-
-### The block
-
-Insert it after the notification bridge and before the final
-`ssh -p 2222 root@localhost` line. It follows the same idempotent pattern as the
-other bridges:
+As of 2026-12-26, live `~/.local/bin/startlinux` on Termux (mirrored at
+`termux/home/.local/bin/startlinux`) starts Termux:X11 with TCP enabled before
+`ssh -p 2222 root@localhost`:
 
 ```bash
-# Start Termux:X11 with TCP enabled so the safe-mode sandbox can reach it.
-# The sandbox cannot see Termux's private /tmp/.X11-unix, and its loopback is
-# per-namespace, so the server must listen on the phone's LAN address.
-# Inside Ubuntu: export DISPLAY=$(hostname -I | awk '{print $1}'):0
-# See docs/X11 Desktop Setup.md
-if ! pgrep -f "termux-x11 :0" >/dev/null; then
+# Start Termux:X11 with TCP enabled for the Ubuntu sandbox
+if ! pgrep -f 'termux-x11.*:0|com\.termux\.x11.*:0' >/dev/null; then
     if command -v termux-x11 >/dev/null 2>&1; then
-        echo "Starting Termux:X11 on :0 (TCP only)..."
-        termux-x11 :0 -ac -listen tcp >/dev/null 2>&1 &
+        echo "Starting Termux:X11 on :0 (TCP enabled)..."
+        termux-x11 :0 -ac -listen tcp </dev/null >/dev/null 2>&1 &
     else
         echo "termux-x11 not installed; skipping X server (pkg install x11-repo termux-x11-nightly)"
     fi
+elif command -v nc >/dev/null 2>&1 && ! nc -z 127.0.0.1 6000 >/dev/null 2>&1; then
+    echo "Warning: Termux:X11 :0 is running, but TCP port 6000 is not open."
 fi
 ```
 
@@ -167,31 +160,42 @@ fi
 
 | Part | Reason |
 | :-- | :-- |
-| `pgrep -f "termux-x11 :0"` | Refuses to start a second server; a duplicate prints the `server already running` noise and dies. |
-| `command -v termux-x11` | Termux:X11 lives in `x11-repo`. Without this, a fresh phone would get a silent failure. |
+| `pgrep -f 'termux-x11.*:0\|com\.termux\.x11.*:0'` | `termux-x11` execs `app_process` with `--nice-name="termux-x11 com.termux.x11 :0 -ac -listen tcp"`, so `pgrep -f "termux-x11 :0"` fails to match and spawns duplicates. |
+| `command -v termux-x11` | Termux:X11 lives in `x11-repo`; warns cleanly if missing. |
 | `-ac` | No X cookie exists inside the sandbox, so access control must be off. |
-| `-listen tcp` | The only transport that survives the safe-mode boundary. Without it port 6000 stays closed. |
-| `>/dev/null 2>&1 &` | Xorg writes a lot on start; the launcher's output should stay readable. |
-| LAN address, not `127.0.0.1` | Loopback is per-namespace; the sandbox cannot see Termux's `127.0.0.1`. |
+| `-listen tcp` | Enables TCP port 6000. Without it port 6000 stays closed. |
+| `</dev/null >/dev/null 2>&1 &` | Detaches stdin and keeps Xorg startup logs from cluttering `startlinux`. |
+| `nc -z 127.0.0.1 6000` warning | Flags an existing `:0` server that was started without TCP. |
 
-### Then inside the sandbox
+### Inside Ubuntu (`/root/.bashrc`)
 
-`startlinux` ends in an SSH session, so the sandbox shell does not inherit the
-variable. Put this in the sandbox's `~/.bashrc` so it is always right:
+`startlinux` ends in an SSH session, so `/root/.bashrc` (mirrored at
+`ubuntu/root/.bashrc`) sets `DISPLAY` right before the `tmux` auto-attach:
 
 ```bash
-# GUI: Termux:X11 over TCP (see ~/Projects/myChrootEnv/docs/X11 Desktop Setup.md)
-if [ -z "$DISPLAY" ] && pgrep -f "sshd: root" >/dev/null; then
-    export DISPLAY="$(hostname -I | awk '{print $1}'):0"
-fi
+# Default Termux:X11 display over TCP on localhost
+export DISPLAY="${DISPLAY:-localhost:0}"
 ```
 
-Deriving the address instead of hardcoding `192.168.0.102` survives network
-changes. Start the desktop with `dbus-run-session -- xfce4-session &`, then open
-the Termux:X11 app.
+New shells and tmux panes pick up `DISPLAY=localhost:0` automatically; panes
+already open before adding this line need `source ~/.bashrc` once (or a new
+pane).
 
-### If you later refresh the backup
+### One-word launcher (`/root/bin/xfce`)
 
-Per `termux/README.md`, a refresh replaces the file wholesale (`cp -p` live →
-backup). The Xfce block will be carried over automatically, because it exists in
-the live file. Do not hand-merge.
+`/root/bin/xfce` (mirrored at `ubuntu/root/bin/xfce`) runs Xfce in the
+foreground so its logs stay visible in your tmux pane:
+
+```bash
+xfce
+```
+
+It defaults `DISPLAY` to `localhost:0`, exits with an error if `xfce4-session`
+is already running or `timeout 3 xdpyinfo` cannot reach `$DISPLAY`, and runs
+`exec dbus-run-session -- xfce4-session` (`Ctrl+C` stops it). Open the
+**Termux:X11** app to view the desktop.
+
+### Keeping backups in sync
+
+Per `termux/README.md`, refresh `termux/home/.local/bin/startlinux` wholesale
+from live `~/.local/bin/startlinux` and verify with `cmp` or `sha256sum`.

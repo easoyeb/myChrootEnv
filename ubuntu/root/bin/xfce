@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+export DISPLAY="${DISPLAY:-localhost:0}"
+
+if pgrep -x xfce4-session >/dev/null 2>&1; then
+    echo "xfce: xfce4-session is already running" >&2
+    exit 1
+fi
+
+if ! timeout 3 xdpyinfo >/dev/null 2>&1; then
+    echo "xfce: cannot reach X server at $DISPLAY (is startlinux / Termux:X11 TCP running?)" >&2
+    exit 1
+fi
+
+echo "Starting Xfce on DISPLAY=$DISPLAY (logs in this shell; Ctrl+C to stop)..."
+exec dbus-run-session -- xfce4-session

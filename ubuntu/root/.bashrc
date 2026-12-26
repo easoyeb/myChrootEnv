@@ -167,6 +167,9 @@ esac
 # pnpm end
 
 
+# Default Termux:X11 display over TCP on localhost
+export DISPLAY="${DISPLAY:-localhost:0}"
+
 # Auto-attach to tmux on SSH login
 if [ -n "$SSH_CONNECTION" ] && command -v tmux >/dev/null; then
     [ -z "$TMUX" ] && exec tmux new-session -A -s main
