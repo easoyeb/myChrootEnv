@@ -1,5 +1,21 @@
 #!/data/data/com.termux/files/usr/bin/bash
 
+start_x11=0
+for arg in "$@"; do
+    case "$arg" in
+        --x11) start_x11=1 ;;
+        -h|--help)
+            echo "Usage: startlinux [--x11]"
+            exit 0
+            ;;
+        *)
+            echo "startlinux: unknown option: $arg" >&2
+            echo "Usage: startlinux [--x11]" >&2
+            exit 2
+            ;;
+    esac
+done
+
 # Enable ADB over TCP only if it isn't already configured
 if [ "$(getprop service.adb.tcp.port)" != "5555" ]; then
     echo "Configuring ADB over TCP on port 5555..."
@@ -51,16 +67,18 @@ if ! pgrep -f "TCP4-LISTEN:28283" >/dev/null; then
     socat TCP4-LISTEN:28283,bind=127.0.0.1,reuseaddr,fork EXEC:"$HOME/.local/bin/termux-notify-server.sh" &
 fi
 
-# Start Termux:X11 with TCP enabled for the Ubuntu sandbox
-if ! pgrep -f 'termux-x11.*:0|com\.termux\.x11.*:0' >/dev/null; then
-    if command -v termux-x11 >/dev/null 2>&1; then
-        echo "Starting Termux:X11 on :0 (TCP enabled)..."
-        termux-x11 :0 -ac -listen tcp </dev/null >/dev/null 2>&1 &
-    else
-        echo "termux-x11 not installed; skipping X server (pkg install x11-repo termux-x11-nightly)"
+# Start Termux:X11 with TCP enabled only when requested via --x11
+if [ "$start_x11" -eq 1 ]; then
+    if ! pgrep -f 'termux-x11.*:0|com\.termux\.x11.*:0' >/dev/null; then
+        if command -v termux-x11 >/dev/null 2>&1; then
+            echo "Starting Termux:X11 on :0 (TCP enabled)..."
+            termux-x11 :0 -ac -listen tcp </dev/null >/dev/null 2>&1 &
+        else
+            echo "termux-x11 not installed; skipping X server (pkg install x11-repo termux-x11-nightly)"
+        fi
+    elif command -v nc >/dev/null 2>&1 && ! nc -z 127.0.0.1 6000 >/dev/null 2>&1; then
+        echo "Warning: Termux:X11 :0 is running, but TCP port 6000 is not open."
     fi
-elif command -v nc >/dev/null 2>&1 && ! nc -z 127.0.0.1 6000 >/dev/null 2>&1; then
-    echo "Warning: Termux:X11 :0 is running, but TCP port 6000 is not open."
 fi
 
 # Connect to Ubuntu

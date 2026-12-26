@@ -84,7 +84,7 @@ dbus-run-session -- xfce4-session &
 "Use default config?" — accept it.
 
 Keep `DISPLAY` set to static `localhost:0` rather than a Wi-Fi/LAN address so
-changing networks does not break it. For the automated daily flow (`startlinux`
+changing networks does not break it. For the on-demand flow (`startlinux --x11`
 and `xfce`), see Sections 7 and 8.
 
 ## 5. Facts checked
@@ -126,8 +126,8 @@ and `xfce`), see Sections 7 and 8.
 ## 7. Quick reference
 
 ```bash
-# Termux
-startlinux
+# Termux (plain startlinux skips X11 and leaves port 6000 closed)
+startlinux --x11
 
 # Ubuntu (tmux pane: logs print in this shell; Ctrl+C to stop)
 xfce
@@ -136,23 +136,27 @@ xfce
 Then open the **Termux:X11** app on Android. (Manual commands without the
 helpers are in Section 4.)
 
-## 8. Automatic start in `startlinux` and `/root/.bashrc`
+## 8. On-demand start with `startlinux --x11` and `/root/.bashrc`
 
 As of 2026-12-26, live `~/.local/bin/startlinux` on Termux (mirrored at
-`termux/home/.local/bin/startlinux`) starts Termux:X11 with TCP enabled before
-`ssh -p 2222 root@localhost`:
+`termux/home/.local/bin/startlinux`) leaves Termux:X11 off by default so port
+6000 stays closed. Pass `--x11` to start Termux:X11 with TCP enabled before
+`ssh -p 2222 root@localhost` (`-h`/`--help` prints usage; unknown flags exit
+with status `2`):
 
 ```bash
-# Start Termux:X11 with TCP enabled for the Ubuntu sandbox
-if ! pgrep -f 'termux-x11.*:0|com\.termux\.x11.*:0' >/dev/null; then
-    if command -v termux-x11 >/dev/null 2>&1; then
-        echo "Starting Termux:X11 on :0 (TCP enabled)..."
-        termux-x11 :0 -ac -listen tcp </dev/null >/dev/null 2>&1 &
-    else
-        echo "termux-x11 not installed; skipping X server (pkg install x11-repo termux-x11-nightly)"
+# Start Termux:X11 with TCP enabled only when requested via --x11
+if [ "$start_x11" -eq 1 ]; then
+    if ! pgrep -f 'termux-x11.*:0|com\.termux\.x11.*:0' >/dev/null; then
+        if command -v termux-x11 >/dev/null 2>&1; then
+            echo "Starting Termux:X11 on :0 (TCP enabled)..."
+            termux-x11 :0 -ac -listen tcp </dev/null >/dev/null 2>&1 &
+        else
+            echo "termux-x11 not installed; skipping X server (pkg install x11-repo termux-x11-nightly)"
+        fi
+    elif command -v nc >/dev/null 2>&1 && ! nc -z 127.0.0.1 6000 >/dev/null 2>&1; then
+        echo "Warning: Termux:X11 :0 is running, but TCP port 6000 is not open."
     fi
-elif command -v nc >/dev/null 2>&1 && ! nc -z 127.0.0.1 6000 >/dev/null 2>&1; then
-    echo "Warning: Termux:X11 :0 is running, but TCP port 6000 is not open."
 fi
 ```
 
@@ -160,6 +164,7 @@ fi
 
 | Part | Reason |
 | :-- | :-- |
+| `--x11` | Opt-in flag; plain `startlinux` skips Termux:X11 so unauthenticated port 6000 stays closed when no desktop is needed. |
 | `pgrep -f 'termux-x11.*:0\|com\.termux\.x11.*:0'` | `termux-x11` execs `app_process` with `--nice-name="termux-x11 com.termux.x11 :0 -ac -listen tcp"`, so `pgrep -f "termux-x11 :0"` fails to match and spawns duplicates. |
 | `command -v termux-x11` | Termux:X11 lives in `x11-repo`; warns cleanly if missing. |
 | `-ac` | No X cookie exists inside the sandbox, so access control must be off. |
