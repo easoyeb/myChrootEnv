@@ -1,0 +1,3 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# clipg - print the Android clipboard, same shape as chroot clipg
+exec termux-clipboard-get

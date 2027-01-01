@@ -1,0 +1,7 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# clip - copy stdin (or args) to the Android clipboard, same shape as chroot clip
+if [ "$#" -gt 0 ]; then
+  printf '%s' "$*" | termux-clipboard-set
+else
+  termux-clipboard-set
+fi
