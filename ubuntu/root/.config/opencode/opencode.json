@@ -15,13 +15,16 @@
         "deepseek-ai/DeepSeek-V4.1-Flash-1017": {
           "name": "DeepSeek-V4.1-Flash-1017"
         },
+        "deepseek-ai/DeepSeek-V4.1-Flash-1214": {
+          "name": "DeepSeek-V4.1-Flash-1214"
+        },
         "deepseek-ai/DeepSeek-V4.1-Flash": {
           "name": "DeepSeek-V4.1-Flash"
         }
       }
     }
   },
-  "model": "river/deepseek-ai/DeepSeek-V4.1-Flash-1017",
+  "model": "river/deepseek-ai/DeepSeek-V4.1-Flash-1214",
   "permission": {
     "read": "allow",
     "glob": "allow",

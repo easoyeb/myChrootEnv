@@ -1,7 +1,7 @@
 {
   "allowNonWorkspaceAccess": true,
   "colorScheme": "tokyo night",
-  "model": "Gemini 3.8 Flash (High)",
+  "model": "Gemini 4 Hydrogen (High)",
   "permissions": {
     "allow": [
       "command(tail)",
@@ -59,7 +59,11 @@
     "/root/Projects/AyahFlow",
     "/root/Projects/pixellab-rebuild/project",
     "/root/mySlop",
-    "/root/mySlop/ALGEBRA PLAYGROUND"
+    "/root/mySlop/ALGEBRA PLAYGROUND",
+    "/root/mySlop/promo-video",
+    "/root/mySlop/my_image_tool",
+    "/root/mySlop/language_learning",
+    "/root/mySlop/profilelike"
   ],
   "verbosity": "high"
 }

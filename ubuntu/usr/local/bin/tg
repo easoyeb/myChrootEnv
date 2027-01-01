@@ -8,8 +8,12 @@ if [ "$1" = "--help" ] || [ "$1" = "-h" ]; then
     echo ""
     echo "Usage:"
     echo "  tg               Launch a guarded terminal shell"
-    echo "  tg fresh         Print the prompt with this repo's Project section"
-    echo "  tg resume        As fresh, plus what previous sessions learned"
+    echo "  tg fresh         Start a new session and print the prompt"
+    echo "  tg new           Alias for tg fresh"
+    echo "  tg session       List sessions or switch to one (hash prefix or title)"
+    echo "  tg resume        As fresh, plus what the active session learned"
+    echo "  tg hint          Filter clip output: append a store hint when due"
+    echo "  tg paste         Read the clipboard or a recent block, gate it, and run it"
     echo "  tg --help        Show this help message"
     echo "  tg --version     Show version information"
     exit 0
@@ -29,11 +33,17 @@ if [ "$1" = "--version" ] || [ "$1" = "-v" ]; then
     exit 0
 fi
 
-# Context commands: `tg fresh` and `tg resume` print a prompt to paste into a
-# chat. They never start a shell, so they pass straight to `tcx`. This is the
-# only one-way dependency: the guard calls tcx, never the reverse.
+# Context commands: `tg fresh` (or its alias `tg new`), `tg session`, and
+# `tg resume` manage or print chat context. They never start a shell, so they
+# pass straight to `tcx`. This is the only one-way dependency: the guard calls
+# tcx, never the reverse.
 case "$1" in
-    fresh|resume)
+    fresh|resume|new|session)
+        invoked="$1"
+        if [ "$invoked" = "new" ]; then
+            shift
+            set -- fresh "$@"
+        fi
         if command -v tcx >/dev/null 2>&1; then
             exec tcx "$@"
         fi
@@ -41,7 +51,41 @@ case "$1" in
         if [ -x "$SCRIPT_DIR/tcx" ]; then
             exec "$SCRIPT_DIR/tcx" "$@"
         fi
-        echo "Error: tg $1 needs tcx, which was not found on PATH." >&2
+        echo "Error: tg $invoked needs tcx, which was not found on PATH." >&2
+        exit 1
+        ;;
+    hint)
+        # A clipboard filter, not a context printer: it sits between the clip
+        # group and `clip` (`{ ...; } | tg hint | clip`), reads what the block
+        # produced on stdin, echoes it unchanged, and appends a `## store:`
+        # reminder only when the tcx hint state says one is due. The decision
+        # is made per block from the input, the working tree and the store, so
+        # it does not repeat every time.
+        shift
+        if command -v tcx >/dev/null 2>&1; then
+            exec tcx hint "$@"
+        fi
+        SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+        if [ -x "$SCRIPT_DIR/tcx" ]; then
+            exec "$SCRIPT_DIR/tcx" hint "$@"
+        fi
+        # No tcx: the filter must still pass the output through unchanged so a
+        # block is never broken by a missing helper.
+        cat
+        ;;
+    paste)
+        # One-shot clipboard path: check the clipboard through the watchdog's
+        # own reader/gate/executor without starting a clipboard loop or a
+        # guarded shell. Same `watch.ini` as `tgw`.
+        shift
+        SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+        if [ -x "$SCRIPT_DIR/tgw" ]; then
+            exec "$SCRIPT_DIR/tgw" paste "$@"
+        fi
+        if command -v tgw >/dev/null 2>&1; then
+            exec tgw paste "$@"
+        fi
+        echo "Error: tg paste needs tgw, which was not found beside this launcher or on PATH." >&2
         exit 1
         ;;
 esac
